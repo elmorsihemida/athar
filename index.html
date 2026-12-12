@@ -41,6 +41,11 @@ small{display:block;font-size:.7rem}
 .quran{font:400 1.75rem/2.3 Hafs,'Amiri Quran',serif;text-align:justify}
 body.read{--bg:#fdf8e9;--card:#fffdf6;--ink:#111;--mut:#555;--green:#1f5c45;--on:#fff;--line:#c9b87f;color-scheme:light;color:#111}
 .read h2{border:3px double #b39a52;border-radius:8px;background:#f3ead0;font-size:1.25rem}
+#app>button:not(.person),#app>div:not(.grid):not(.sebha):not(.tabs):not(.dua)>button{display:block;width:100%;margin:12px 0}
+#app>.invbox button{margin-top:10px}
+.dua button{margin-top:8px}
+.tabs{margin-bottom:12px}
+#app input,#app textarea{margin:6px 0}
 </style>
 </head>
 <body>
@@ -63,20 +68,43 @@ function field(ph,tag='input'){const f=add(tag);f.placeholder=ph;f.setAttribute(
 async function ask(q){const {data,error}=await q;if(error){alert('حصلت مشكلة: '+error.message);throw error}return data}
 function photo(x,cls){const ok=x.photo_path&&x.photo_path.startsWith('data:image/');const e=el(ok?'img':'span',ok?null:'🤍','photo '+cls);if(ok){e.src=x.photo_path;e.alt='صورة '+x.name}return e}
 function shrink(file,cb){const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,400/Math.max(i.width,i.height));c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',.8))};i.src=r.result};r.readAsDataURL(file)}
-async function home(){
-  const n0=++seq;
-  const mine=user?await ask(db.from('pages').select('id,name,photo_path').order('created_at')):[];
-  if(n0!=seq)return;
+const name=()=>(user&&user.user_metadata&&user.user_metadata.name)||'';
+{const s=document.createElement('style');s.textContent='a.btn{display:block;text-align:center;text-decoration:none;padding:10px 14px;border-radius:10px;margin:8px 0;font-weight:700}.tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs .main{pointer-events:none}.invbox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;overflow-wrap:anywhere}';document.head.append(s)}
+function authView(inviteName){
   app.textContent='';
   add('h1','أثر');add('p','صدقة جارية لمن نحب.');
-  if(!user){
-    add('h2','دخول لإنشاء صفحة');add('p','اكتب إيميلك ويوصلك لينك دخول. لو معاك لينك صفحة، افتحه من غير تسجيل.');
-    const m=field('الإيميل');m.type='email';m.dir='ltr';
-    add('button','ابعتلي لينك الدخول','main',async()=>{if(!m.value.trim())return m.focus();await ask(db.auth.signInWithOtp({email:m.value.trim(),options:{emailRedirectTo:location.origin+location.pathname}}));alert('بص على إيميلك ودوس على لينك الدخول')});
-    return;
-  }
-  add('h2','صفحاتي');
-  if(!mine.length)add('p','لسه مفيش صفحات.');
+  if(inviteName){const b=add('div',null,'invbox');b.append(el('strong','دعوة للانضمام'),el('p','اتدعيت للمشاركة في صفحة: '+inviteName+'. سجل دخولك أو أنشئ حساب جديد وهتدخل عليها على طول.'))}
+  let signup=!!inviteName;
+  const t=add('div',null,'tabs');
+  const form=add('div');
+  const draw=()=>{
+    t.textContent='';form.textContent='';
+    t.append(el('button','تسجيل الدخول',signup?'':'main',()=>{signup=false;draw()}),el('button','حساب جديد',signup?'main':'',()=>{signup=true;draw()}));
+    const mk=(ph,type,dir)=>{const f=el('input');f.placeholder=ph;f.type=type;f.setAttribute('aria-label',ph);if(dir)f.dir=dir;form.append(f);return f};
+    const n=signup?mk('اسمك (يظهر على الأجزاء والأدعية)','text'):null;if(n)n.maxLength=50;
+    const m=mk('الإيميل','email','ltr'),w=mk('كلمة السر (6 حروف على الأقل)','password','ltr');
+    const go=el('button',signup?'إنشاء الحساب':'دخول','main');form.append(go);
+    const run=async()=>{
+      if(!m.value.trim()||!w.value||(signup&&!n.value.trim()))return;go.disabled=true;
+      const {data,error}=signup
+        ?await db.auth.signUp({email:m.value.trim(),password:w.value,options:{data:{name:n.value.trim()}}})
+        :await db.auth.signInWithPassword({email:m.value.trim(),password:w.value});
+      go.disabled=false;
+      if(error)return alert(error.message=='Invalid login credentials'?'الإيميل أو كلمة السر غلط':error.message);
+      if(signup&&!data.session)alert('بعتنالك رسالة تأكيد على الإيميل. أكدها وبعدين سجل دخولك.');
+    };
+    go.onclick=run;w.onkeydown=e=>{if(e.key=='Enter')run()};
+  };
+  draw();
+}
+async function home(){
+  const n0=++seq;
+  const mine=await ask(db.rpc('my_pages'));
+  if(n0!=seq)return;
+  app.textContent='';
+  add('h1','أثر');add('p','أهلًا '+(name()||'بيك')+' 🤍');
+  add('h2','أحبابي');
+  if(!mine.length)add('p','لسه مفيش صفحات. ضيف أول اسم من تحت، أو افتح لينك دعوة وصلك.');
   mine.forEach(x=>{const b=add('button',null,'person',()=>location.hash=x.id);b.append(photo(x,''),el('span',x.name))});
   add('h2','إضافة متوفى');
   const n=field('الاسم'),b=field('نبذة قصيرة (اختياري)');n.maxLength=100;
@@ -91,23 +119,32 @@ async function home(){
 async function load(){
   const want=id,n0=++seq;
   const data=await ask(db.rpc('get_page',{p:want}));
-  let owner=false;
-  if(user)owner=!!(await ask(db.from('pages').select('id').eq('id',want).maybeSingle()));
   if(n0!=seq)return;
-  p=data&&{...data,owner};render();
+  p=data;render();
 }
 async function setPart(i,s){
-  const ok=await ask(db.rpc('set_part',{p:id,part:i+1,new_status:s,who_name:get('who')||'',tok}));
-  if(!ok)alert('الجزء ده حاجزه حد تاني');
+  const ok=await ask(db.rpc('set_part',{p:id,part:i+1,new_status:s,who_name:name()}));
+  if(!ok)alert('مش قادر أعدل الجزء ده. يمكن حجزه حد تاني.');
   await load();return ok;
+}
+async function acceptInvite(code){
+  try{const pid=await ask(db.rpc('accept_invite',{c:code}));put('inv','');location.hash=pid;route()}
+  catch(e){put('inv','');location.hash='';route()}
 }
 function page(){
   add('button','الرئيسية','',()=>location.hash='');
   app.append(photo(p,'hero'));
   add('h1',p.name,'center');if(p.bio)add('p',p.bio,'center');
-  add('button','انسخ لينك الصفحة للعيلة','main',async()=>{try{await navigator.clipboard.writeText(location.href);alert('اتنسخ')}catch(e){prompt('انسخ اللينك',location.href)}});
+  if(p.owner)add('button','دعوة حد من العيلة','main',async()=>{
+    const r=await ask(db.from('invites').insert({page_id:id}).select('code').single());
+    const link=location.origin+location.pathname+'#join-'+r.code;
+    const text='أدعوك للمشاركة في صدقة جارية باسم '+p.name+' على «أثر» 🤍\n'+link;
+    box.textContent='';box.className='invbox';
+    const wa=el('a','إرسال الدعوة على واتساب','btn main');wa.href='https://wa.me/?text='+encodeURIComponent(text);wa.target='_blank';wa.rel='noopener';
+    box.append(el('p','الدعوة صالحة 30 يوم، وكل من يفتحها ويسجل ينضم للصفحة.'),wa,el('button','نسخ نص الدعوة','',async()=>{try{await navigator.clipboard.writeText(text);alert('اتنسخ')}catch(e){prompt('انسخ الدعوة',text)}}));
+  });
+  const box=add('div');
   add('h2','الختمة الجماعية');
-  const who=field('اسمك (يظهر على الجزء اللي تحجزه)');who.maxLength=50;who.value=get('who')||'';who.oninput=()=>put('who',who.value);
   add('p',`ختمات مكتملة: ${p.khatmas}. دوس على جزء متاح يتحجز ويتفتح المصحف.`);
   const g=add('div',null,'grid');
   p.parts.forEach((x,i)=>{const b=el('button',i+1,['','r','d'][x.status],async()=>{
@@ -130,7 +167,7 @@ function page(){
   p.duas.forEach(d=>{const e=add('div',d.body,'dua');e.append(el('small',d.who?'أضافه '+d.who:'دعاء مضاف'));
     if(p.owner)e.append(el('button','مسح','',async()=>{if(confirm('تمسح الدعاء؟')){await ask(db.from('duas').delete().eq('page_id',id).eq('body',d.body));load()}}))});
   const t=field('اكتب دعاء تضيفه للمجموعة','textarea');t.maxLength=1000;
-  add('button','إضافة الدعاء','main',async()=>{if(t.value.trim()){await ask(db.rpc('add_dua',{p:id,dua:t.value.trim(),who_name:get('who')||''}));load()}});
+  add('button','إضافة الدعاء','main',async()=>{if(t.value.trim()){await ask(db.rpc('add_dua',{p:id,dua:t.value.trim(),who_name:name()}));load()}});
 }
 function mushaf(){
   document.body.classList.add('read');
@@ -155,9 +192,19 @@ function render(){
   if(!p){add('h1','الصفحة مش موجودة');add('button','الرئيسية','',()=>location.hash='');return}
   open==null?page():mushaf();scrollTo(0,y);
 }
-function route(){
+async function route(){
   const h=location.hash.slice(1);
-  id=/^[0-9a-f-]{36}$/.test(h)?h:null;open=null;pending=0;app.textContent='جاري التحميل...';
+  if(h.startsWith('join-')&&/^[0-9a-f-]{36}$/.test(h.slice(5)))put('inv',h.slice(5));
+  const inv=get('inv');
+  open=null;pending=0;
+  if(!user){
+    id=null;
+    let nm=null;if(inv){try{nm=(await db.rpc('invite_info',{c:inv})).data}catch(e){}}
+    return authView(nm);
+  }
+  if(inv)return acceptInvite(inv);
+  id=/^[0-9a-f-]{36}$/.test(h)?h:null;
+  app.textContent='جاري التحميل...';
   id?load():home();
 }
 addEventListener('hashchange',route);
