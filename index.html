@@ -60,7 +60,9 @@ const db=supabase.createClient(URL_,'sb_publishable_sHgPcPgyUXF57O6nZMytvQ_F9t9U
 const app=document.getElementById('app');
 const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
-const tok=get('tok')||crypto.randomUUID();put('tok',tok);
+{const j=new URLSearchParams(location.search).get('join');if(/^[0-9a-f-]{36}$/.test(j||''))put('inv',j)}
+const backUrl=()=>location.origin+location.pathname+(get('inv')?'?join='+get('inv'):'');
+let recovery=false,flushNow=null;
 let user=null,id=null,p=null,open=null,pending=0,timer,seq=0;
 function el(tag,text,cls,click){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;if(click)e.onclick=click;return e}
 const add=(...a)=>{const e=el(...a);app.append(e);return e};
@@ -70,6 +72,41 @@ function photo(x,cls){const ok=x.photo_path&&x.photo_path.startsWith('data:image
 function shrink(file,cb){const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,400/Math.max(i.width,i.height));c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',.8))};i.src=r.result};r.readAsDataURL(file)}
 const name=()=>(user&&user.user_metadata&&user.user_metadata.name)||'';
 {const s=document.createElement('style');s.textContent='a.btn{display:block;text-align:center;text-decoration:none;padding:10px 14px;border-radius:10px;margin:8px 0;font-weight:700}.tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs .main{pointer-events:none}.invbox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;overflow-wrap:anywhere}';document.head.append(s)}
+function errMsg(m){
+  if(/invalid login/i.test(m))return 'الإيميل أو كلمة السر غلط';
+  if(/rate limit/i.test(m))return 'اتبعتت رسائل كتير. استنى حوالي ساعة وجرب تاني.';
+  if(/already registered/i.test(m))return 'الإيميل ده مسجل قبل كده. جرب تسجيل الدخول.';
+  if(/password/i.test(m))return 'كلمة السر لازم تكون 6 حروف على الأقل.';
+  if(/different from the old/i.test(m))return 'اختار كلمة سر مختلفة عن القديمة.';
+  return m;
+}
+function newPasswordView(){
+  app.textContent='';add('h1','أثر');add('h2','كلمة سر جديدة');
+  const w=field('كلمة السر الجديدة (6 حروف على الأقل)');w.type='password';w.dir='ltr';
+  add('button','حفظ كلمة السر','main',async()=>{
+    const {error}=await db.auth.updateUser({password:w.value});
+    if(error)return alert(errMsg(error.message));
+    alert('كلمة السر اتغيرت');recovery=false;route();
+  });
+}
+function verifyView(email){
+  app.textContent='';
+  add('h1','أثر');
+  const b=add('div',null,'invbox');
+  b.append(el('h2','✉️ أكّد إيميلك'),el('p','بعتنالك رسالة على:'));
+  const s=el('strong',email);s.dir='ltr';s.style.display='block';b.append(s);
+  b.append(el('p','افتح الرسالة ودوس على لينك التأكيد (بص في الـSpam لو مظهرتش). بعد ما تأكد هتدخل التطبيق على طول.'));
+  const rs=el('button','إعادة إرسال الرسالة','',async()=>{
+    rs.disabled=true;
+    const {error}=await db.auth.resend({type:'signup',email,options:{emailRedirectTo:backUrl()}});
+    if(error){alert(errMsg(error.message));rs.disabled=false;return}
+    let t=60;rs.textContent='اتبعتت. تقدر تعيد بعد '+t+' ثانية';
+    const iv=setInterval(()=>{t--;if(t<=0){clearInterval(iv);rs.disabled=false;rs.textContent='إعادة إرسال الرسالة'}else rs.textContent='اتبعتت. تقدر تعيد بعد '+t+' ثانية'},1000);
+  });
+  app.append(rs);
+  add('button','أكدت الإيميل، عايز أسجل دخول','main',()=>authView());
+  add('button','تغيير الإيميل','',()=>authView());
+}
 function authView(inviteName){
   app.textContent='';
   add('h1','أثر');add('p','صدقة جارية لمن نحب.');
@@ -87,13 +124,22 @@ function authView(inviteName){
     const run=async()=>{
       if(!m.value.trim()||!w.value||(signup&&!n.value.trim()))return;go.disabled=true;
       const {data,error}=signup
-        ?await db.auth.signUp({email:m.value.trim(),password:w.value,options:{data:{name:n.value.trim()}}})
+        ?await db.auth.signUp({email:m.value.trim(),password:w.value,options:{data:{name:n.value.trim()},emailRedirectTo:backUrl()}})
         :await db.auth.signInWithPassword({email:m.value.trim(),password:w.value});
       go.disabled=false;
-      if(error)return alert(error.message=='Invalid login credentials'?'الإيميل أو كلمة السر غلط':error.message);
-      if(signup&&!data.session)alert('بعتنالك رسالة تأكيد على الإيميل. أكدها وبعدين سجل دخولك.');
+      const em=m.value.trim();
+      if(error){
+        if(/not confirmed/i.test(error.message))return verifyView(em);
+        return alert(errMsg(error.message));
+      }
+      if(signup&&!data.session)verifyView(em);
     };
     go.onclick=run;w.onkeydown=e=>{if(e.key=='Enter')run()};
+    if(!signup)form.append(el('button','نسيت كلمة السر؟','',async()=>{
+      const em=m.value.trim();if(!em){alert('اكتب الإيميل الأول');return m.focus()}
+      const {error}=await db.auth.resetPasswordForEmail(em,{redirectTo:backUrl()});
+      alert(error?errMsg(error.message):'لو الإيميل مسجل، هيوصلك لينك تغيير كلمة السر.');
+    }));
   };
   draw();
 }
@@ -128,8 +174,11 @@ async function setPart(i,s){
   await load();return ok;
 }
 async function acceptInvite(code){
-  try{const pid=await ask(db.rpc('accept_invite',{c:code}));put('inv','');location.hash=pid;route()}
-  catch(e){put('inv','');location.hash='';route()}
+  const {data,error}=await db.rpc('accept_invite',{c:code});
+  put('inv','');
+  history.replaceState(null,'',location.pathname+(error?'':'#'+data));
+  if(error)alert(/invalid|expired/i.test(error.message)?'الدعوة انتهت أو اتلغت. اطلب لينك جديد.':'مقدرناش نقبل الدعوة. افتح لينك الدعوة تاني.');
+  route();
 }
 function page(){
   add('button','الرئيسية','',()=>location.hash='');
@@ -144,10 +193,26 @@ function page(){
     box.append(el('p','الدعوة صالحة 30 يوم، وكل من يفتحها ويسجل ينضم للصفحة.'),wa,el('button','نسخ نص الدعوة','',async()=>{try{await navigator.clipboard.writeText(text);alert('اتنسخ')}catch(e){prompt('انسخ الدعوة',text)}}));
   });
   const box=add('div');
+  if(p.owner){
+    const d=add('details',null,'invbox');
+    d.append(el('summary','أعضاء الصفحة ('+p.members.length+')'));
+    p.members.forEach(m=>{const e=el('div',m.name,'dua');e.append(el('button','إزالة','',async()=>{
+      if(!confirm('تشيل '+m.name+'؟ لينكات الدعوة القديمة هتتلغي كمان.'))return;
+      await ask(db.rpc('remove_member',{p:id,u:m.id}));load()}));d.append(e)});
+    d.append(el('button','إلغاء كل لينكات الدعوة','',async()=>{
+      if(!confirm('تلغي كل اللينكات اللي اتبعتت؟'))return;
+      await ask(db.from('invites').delete().eq('page_id',id));box.textContent='';box.className='';alert('اللينكات اتلغت')}));
+  }
   add('h2','الختمة الجماعية');
   add('p',`ختمات مكتملة: ${p.khatmas}. دوس على جزء متاح يتحجز ويتفتح المصحف.`);
   const g=add('div',null,'grid');
   p.parts.forEach((x,i)=>{const b=el('button',i+1,['','r','d'][x.status],async()=>{
+    if(x.status&&!x.mine){
+      if(x.status==2)return alert('الجزء ده اتقرأ خلاص');
+      if(!p.owner)return alert('الجزء ده محجوز لحد تاني');
+      if(confirm('الجزء محجوز باسم '+(x.who||'حد')+'. تفك الحجز؟')){await ask(db.rpc('release_part',{p:id,part:i+1}));load()}
+      return;
+    }
     if(!x.status&&!await setPart(i,1))return;
     open=i;render();scrollTo(0,0);
   });b.append(el('small',x.status?(x.who||['','محجوز','تم'][x.status]):'متاح'));g.append(b)});
@@ -161,11 +226,12 @@ function page(){
   const show=()=>{const n=page_.count?(page_.count-1)%33+1:0;beads.forEach((b,i)=>b.classList.toggle('on',i<n));c.textContent=page_.count};
   const flush=()=>{const k=Math.min(pending,100);if(!k)return;pending-=k;ask(db.rpc('add_salah',{p:pid,k})).then(()=>{if(pending)flush()})};
   c.onclick=()=>{page_.count++;pending++;show();clearTimeout(timer);if(pending>=33)flush();else timer=setTimeout(flush,800);try{navigator.vibrate&&navigator.vibrate(page_.count%33?20:150)}catch(e){}};
+  flushNow=()=>{clearTimeout(timer);flush()};
   show();
   add('h2','أدعية للمتوفى');
   READY.forEach(([t,s])=>{const e=add('div',t,'dua');e.append(el('small',s))});
   p.duas.forEach(d=>{const e=add('div',d.body,'dua');e.append(el('small',d.who?'أضافه '+d.who:'دعاء مضاف'));
-    if(p.owner)e.append(el('button','مسح','',async()=>{if(confirm('تمسح الدعاء؟')){await ask(db.from('duas').delete().eq('page_id',id).eq('body',d.body));load()}}))});
+    if(p.owner)e.append(el('button','مسح','',async()=>{if(confirm('تمسح الدعاء؟')){await ask(db.from('duas').delete().eq('id',d.id));load()}}))});
   const t=field('اكتب دعاء تضيفه للمجموعة','textarea');t.maxLength=1000;
   add('button','إضافة الدعاء','main',async()=>{if(t.value.trim()){await ask(db.rpc('add_dua',{p:id,dua:t.value.trim(),who_name:name()}));load()}});
 }
@@ -193,7 +259,10 @@ function render(){
   open==null?page():mushaf();scrollTo(0,y);
 }
 async function route(){
+  if(flushNow){flushNow();flushNow=null}
   const h=location.hash.slice(1);
+  if(recovery&&user)return newPasswordView();
+  if(h.includes('error_code=')){history.replaceState(null,'',location.pathname);alert('اللينك ده انتهت صلاحيته أو اتستخدم قبل كده. اطلب واحد جديد.')}
   if(h.startsWith('join-')&&/^[0-9a-f-]{36}$/.test(h.slice(5)))put('inv',h.slice(5));
   const inv=get('inv');
   open=null;pending=0;
@@ -208,7 +277,7 @@ async function route(){
   id?load():home();
 }
 addEventListener('hashchange',route);
-db.auth.onAuthStateChange((e,s)=>{const u=s&&s.user;if(e=='INITIAL_SESSION'||(u&&u.id)!=(user&&user.id)){user=u;setTimeout(route)}});
+db.auth.onAuthStateChange((e,s)=>{const u=s&&s.user;if(e=='PASSWORD_RECOVERY'){recovery=true;user=u;return setTimeout(route)}if(e=='INITIAL_SESSION'||(u&&u.id)!=(user&&user.id)){user=u;setTimeout(route)}});
 </script>
 </body>
 </html>
