@@ -205,6 +205,13 @@ function page(){
   const head=add('div',null,'head'),top=el('div',null,'top');
   top.append(el('button','رجوع','',()=>location.hash=''));
   head.append(top,photo(p,'hero'),el('h1',p.name));if(p.bio)head.append(el('p',p.bio));
+  if(p.owner){
+    const pid=id,f=el('input');f.type='file';f.accept='image/*';f.hidden=true;
+    const ch=el('button',p.photo_path?'تغيير الصورة':'إضافة صورة','',()=>f.click());
+    f.onchange=()=>{if(!f.files[0])return;ch.disabled=true;ch.textContent='جاري الحفظ...';
+      shrink(f.files[0],async u=>{try{await ask(db.from('pages').update({photo_path:u}).eq('id',pid).select('id').single())}finally{if(id==pid)load()}})};
+    head.append(ch,f);
+  }
   if(p.owner)top.append(el('button','دعوة العيلة','invite',async()=>{
     const r=await ask(db.from('invites').insert({page_id:id}).select('code').single());
     const link=location.origin+location.pathname+'#join-'+r.code;
