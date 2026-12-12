@@ -2,6 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<meta name="theme-color" content="#14304a">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>أثر</title>
 <meta name="claude:search" content="نموذج أولي لصدقة جارية: صفحة لكل متوفى فيها ختمة جماعية وعداد ذكر وحائط دعاء. تصميم عربي بسيط بالأخضر.">
@@ -258,7 +259,9 @@ function page(){
     if(p.owner)e.append(el('button','مسح','',async()=>{if(confirm('تمسح الدعاء؟')){await ask(db.from('duas').delete().eq('id',d.id));load()}}))});
   const t=field('اكتب دعاء تضيفه للمجموعة','textarea');t.maxLength=1000;
   add('button','إضافة الدعاء','main',async()=>{if(t.value.trim()){await ask(db.rpc('add_dua',{p:id,dua:t.value.trim(),who_name:name()}));load()}});
-  const secs=[...app.querySelectorAll(':scope>h2')].map(h=>{const d=el('div');let e=h;const list=[];do{list.push(e);e=e.nextElementSibling}while(e&&e.tagName!='H2');app.append(d);d.append(...list);return d});
+  // نحدد محتوى كل قسم الأول، وبعدين ننقله
+  const groups=[...app.querySelectorAll(':scope>h2')].map(h=>{const l=[h];for(let e=h.nextElementSibling;e&&e.tagName!='H2';e=e.nextElementSibling)l.push(e);return l});
+  const secs=groups.map(l=>{const d=el('div');d.append(...l);app.append(d);return d});
   const order=[secs[0],secs[2],secs[1]],nav=el('div',null,'tabs');
   const pick=k=>{tab=k;order.forEach((d,i)=>d.hidden=i!=k);[...nav.children].forEach((t,i)=>{t.className=i==k?'main':'';t.setAttribute('aria-pressed',i==k)})};
   ['الختمة','الدعاء','الصلاة على النبي'].forEach((t,i)=>nav.append(el('button',t,'',()=>pick(i))));
